@@ -1,8 +1,11 @@
 """Tests for endpoint parsing, JSON-RPC payloads, and latency statistics."""
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
+from rpclat.cli import load_endpoints
 from rpclat.models import Endpoint, EndpointError, EndpointReport, Sample
 from rpclat.probe import build_payload, head_lag, parse_block_number
 
@@ -98,6 +101,25 @@ class HeadLagTest(unittest.TestCase):
         down = EndpointReport(endpoint=Endpoint(url="http://127.0.0.1:8547", label="down"))
         down.samples.append(Sample(latency_ms=5.0, error="URLError"))
         self.assertEqual(head_lag([fresh, stale, down]), {"fresh": 0, "stale": 3, "down": None})
+
+
+class LoadEndpointsTest(unittest.TestCase):
+    def test_skips_comments_and_dedupes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "endpoints.txt"
+            path.write_text(
+                "# primary pool\n\nhttp://127.0.0.1:8545\nhttp://127.0.0.1:8545\nhttp://127.0.0.1:8546 backup\n",
+                encoding="utf-8",
+            )
+            endpoints = load_endpoints(path)
+        self.assertEqual([endpoint.label for endpoint in endpoints], ["127.0.0.1_8545", "backup"])
+
+    def test_empty_file_exits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "endpoints.txt"
+            path.write_text("# nothing here\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                load_endpoints(path)
 
 
 if __name__ == "__main__":
